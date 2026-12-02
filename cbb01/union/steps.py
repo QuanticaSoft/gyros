@@ -15,6 +15,8 @@ from decimal import Decimal, InvalidOperation
 
 import uiautomator2 as u2
 
+from union.capturas import guardar_captura
+
 APP_PACKAGE = "com.bancounion.unimovilplus"
 BOTON_INICIAR = "INICIAR SESIÓN"
 
@@ -455,6 +457,7 @@ def saldo_a_numero(texto: str) -> Decimal:
 DASHBOARD_ESTRICTO = r"(?i).*(consolidado|[uú]ltimos \d+ movimientos).*"
 ITEM_MENU_DASHBOARD = r"(?i)^\s*(inicio|consolidado.*|mis cuentas|posici[oó]n consolidada)\s*$"
 RESPUESTA_NO_SALIR = ["NO", "No", "CANCELAR", "Cancelar"]
+ESPERA_DASHBOARD_PASO25_S = 15
 
 
 def en_dashboard(d: u2.Device) -> bool:
@@ -477,7 +480,27 @@ def _volver_por_menu(d: u2.Device) -> bool:
         return False
     print(f"[PASO 25] Menú lateral → '{item.get_text()}'.")
     item.click()
-    return d(textMatches=DASHBOARD_ESTRICTO).wait(timeout=15) and en_dashboard(d)
+    inicio = time.time()
+    if _esperar_dashboard_limpio(d, ESPERA_DASHBOARD_PASO25_S):
+        print(f"[PASO 25] Dashboard por menú en {time.time() - inicio:.1f} s.")
+        return True
+    print(f"[PASO 25] Tras {ESPERA_DASHBOARD_PASO25_S} s sigue sin dashboard. En pantalla: {textos_en_pantalla(d)}")
+    # Este estado es el que hay que entender para calibrar el paso, así que se guarda
+    # aunque el respaldo con BACK termine bien.
+    guardar_captura(d, "atm-paso25-tras-menu", getattr(d, "serial", "") or "")
+    return False
+
+
+def _esperar_dashboard_limpio(d: u2.Device, timeout: float) -> bool:
+    # Tras tocar "Inicio" la app muestra el Consolidado mientras el WebView del
+    # comprobante sigue un momento en la jerarquía (prueba del 02-12-2026): una
+    # sola comprobación cae en esa ventana y manda al respaldo con BACK.
+    limite = time.time() + timeout
+    while time.time() < limite:
+        if en_dashboard(d):
+            return True
+        time.sleep(0.5)
+    return False
 
 
 def _volver_con_back(d: u2.Device) -> bool:
@@ -493,6 +516,7 @@ def _volver_con_back(d: u2.Device) -> bool:
         if en_dashboard(d):
             print(f"[PASO 25] Dashboard tras {intento} BACK.")
             return True
+        print(f"[PASO 25] BACK {intento}: aún sin dashboard. En pantalla: {textos_en_pantalla(d)}")
     return False
 
 
