@@ -1,6 +1,15 @@
 <?php
 declare(strict_types=1);
 
+// "1.250,50" o "1250.50" -> 1250.5: la coma pasa a punto y solo el último punto queda decimal.
+// Misma regla que saldo_a_numero del agente (union/steps.py), que compara el saldo con el monto.
+function atmNormalizarSaldo(string $saldoRaw): float
+{
+    $saldoRaw = str_replace(',', '.', trim($saldoRaw));
+    $saldoRaw = preg_replace('/\.(?=.*\.)/', '', $saldoRaw);
+    return round((float) $saldoRaw, 2);
+}
+
 // Misma regla que es_banco_union del agente (union/config.py)
 function esBancoUnion(string $banco): bool
 {
