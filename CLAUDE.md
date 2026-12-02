@@ -30,7 +30,7 @@ La bitácora operativa histórica del agente (hallazgos del túnel, unidades sys
 - Los hosts no tienen git: reciben archivos con `scripts/deploy.sh`, que copia la subcarpeta por `rsync` (con `--delete`) y deja en el host un `.deployed` con el SHA, la fecha y la rama.
 - Un cambio en el agente recorre siempre este camino:
   1. rama `feature/<nombre>`, editando solo `cbb01/`;
-  2. `scripts/deploy.sh cbb01 --apply` desde la rama (única carpeta que se despliega desde una rama, sin tag) y prueba en cbb01;
+  2. `scripts/deploy.sh cbb01 --apply` desde la rama (sin tag) y prueba en cbb01;
   3. `scripts/promote.sh` para copiar `cbb01/` a `scz01/`, y commit;
   4. PR a `main`, squash merge;
   5. desde `main`, `scripts/deploy.sh cbb01 --apply` y `scripts/deploy.sh scz01 --apply`.
@@ -45,7 +45,7 @@ cat /webs/quanticasoft/gyrosfe/.deployed   # (en el host) qué commit está corr
 
 La versión en producción se marca con un tag SemVer anotado `vX.Y.Z` sobre el commit de `main` desplegado (MINOR por feature, PATCH por fix; `v1.0.0` es la primera); `git describe --tags --match 'v*'` dice cuál corre. Los tags `deploy/<host>/<fecha-hora>` siguen marcando cada despliegue por host.
 
-Para `gyrosfe` y `scz01` el script solo corre desde `main`, limpio e igual a `origin/main`; `cbb01` acepta además cualquier rama con el árbol limpio (avisa que es producción y no crea tag). Para `scz01`, y para `cbb01` desde `main`, exige que `cbb01/` y `scz01/` sean idénticas. Un host agente nuevo se prepara una vez con `scripts/setup-agent-host.sh` (ruta, symlink, reglas udev y units; se corre con sudo en el host). No toca `.env`, `.venv/` ni las units ya instaladas en `/etc/systemd/system`, y no reinicia servicios. Correr siempre la simulación antes de `--apply`.
+Desde `main` el script exige que sea igual a `origin/main` y crea el tag; los tres hosts aceptan además cualquier rama con el árbol limpio, para probar un feature antes del merge (avisa que es producción y no crea tag). Un feature que toca gyrosfe y el agente se despliega primero en los agentes y después en gyrosfe. Para `scz01`, y para `cbb01` desde `main`, exige que `cbb01/` y `scz01/` sean idénticas. Un host agente nuevo se prepara una vez con `scripts/setup-agent-host.sh` (ruta, symlink, reglas udev y units; se corre con sudo en el host). No toca `.env`, `.venv/` ni las units ya instaladas en `/etc/systemd/system`, y no reinicia servicios. Correr siempre la simulación antes de `--apply`.
 
 `gyrosfe/` se copia tal cual a la raíz web: no poner ahí nada que no deba ser público. `gyrosfe/.htaccess` bloquea archivos ocultos, `.md` y `.sql`, pero no directorios ocultos.
 

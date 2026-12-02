@@ -4,11 +4,10 @@
 #   scripts/deploy.sh <gyrosfe|cbb01|scz01>           simulacion: muestra que cambiaria
 #   scripts/deploy.sh <gyrosfe|cbb01|scz01> --apply   copia los archivos
 #
-# gyrosfe y scz01 solo despliegan main, limpio e igual a origin/main, para que
-# lo que corre alli sea siempre un commit que existe en GitHub. cbb01 es la
-# fuente del agente y, sin host de desarrollo, tambien donde se prueba un
-# feature antes de promoverlo: acepta cualquier rama, pero solo un despliegue
-# desde main crea tag. No reinicia servicios.
+# Desde main exige que sea igual a origin/main y crea tag. Sin host de
+# desarrollo, los tres hosts aceptan ademas cualquier rama limpia para probar
+# un feature antes del merge: avisa que es produccion y no crea tag. No
+# reinicia servicios.
 set -euo pipefail
 
 target="${1:-}"
@@ -31,10 +30,9 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 branch="$(git rev-parse --abbrev-ref HEAD)"
 [ -z "$(git status --porcelain)" ] || die "hay cambios sin commitear"
 
-if [ "$target" = "cbb01" ] && [ "$branch" != "main" ]; then
-    echo "AVISO: cbb01 es produccion y atiende debitos reales; se despliega la rama $branch."
+if [ "$branch" != "main" ]; then
+    echo "AVISO: $target es produccion; se despliega la rama $branch."
 else
-    [ "$branch" = "main" ] || die "solo se despliega desde main"
     git fetch --quiet origin main
     [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "main local no coincide con origin/main"
 fi
