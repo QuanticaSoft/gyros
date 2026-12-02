@@ -76,6 +76,34 @@ from union.steps_terceros import (
 app = Flask(__name__)
 
 
+# TEMPORAL (prueba del paso 25, 02-12-2026): captura tras cada paso del /atm en
+# /var/tmp/gyros-capturas/atm-pasos/<fecha-hora>_<serial>/. Solo actua en el
+# hilo de un /atm; /debitar y /consultar-saldo no capturan. Quitar antes del PR.
+import functools
+from pathlib import Path
+import union.steps as _steps
+from union.capturas import DIRECTORIO_CAPTURAS, guardar_captura_paso
+
+_captura_por_hilo = threading.local()
+
+
+def _con_captura(fn, etiqueta):
+    @functools.wraps(fn)
+    def envuelta(d, *args, **kwargs):
+        try:
+            return fn(d, *args, **kwargs)
+        finally:
+            carpeta = getattr(_captura_por_hilo, "carpeta", None)
+            if carpeta is not None:
+                guardar_captura_paso(d, carpeta, etiqueta)
+    return envuelta
+
+
+for _nombre in [n for n in list(globals()) if n.startswith("paso")]:
+    globals()[_nombre] = _con_captura(globals()[_nombre], _nombre.split("_")[0])
+_steps._volver_por_menu = _con_captura(_steps._volver_por_menu, "paso25-tras-menu")
+
+
 class TransferenciaIncierta(Exception):
     """CONFIRMAR ya se pulso pero el comprobante no confirma el resultado."""
 
@@ -265,6 +293,8 @@ def atm():
 
     d = None
     sesion_en_pantalla_conocida = False
+    serial = re.sub(r"[^A-Za-z0-9]", "", dispositivo)
+    _captura_por_hilo.carpeta = Path(DIRECTORIO_CAPTURAS) / "atm-pasos" / f"{datetime.now():%Y%m%d-%H%M%S}_{serial}"  # TEMPORAL
     try:
         d = u2.connect(dispositivo)
         _login(d, pedido["usuario"], pedido["password"], pedido["nombre_titular"])
@@ -309,6 +339,7 @@ def atm():
 
     finally:
         _cerrar_sin_alterar_respuesta(d, con_logout=sesion_en_pantalla_conocida)
+        _captura_por_hilo.carpeta = None  # TEMPORAL
         lock.release()
 
 

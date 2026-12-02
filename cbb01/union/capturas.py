@@ -46,3 +46,19 @@ def _podar_capturas_viejas() -> None:
     for base in bases[:-MAX_CAPTURAS]:
         for sufijo in (".png", ".xml"):
             base.with_suffix(sufijo).unlink(missing_ok=True)
+
+
+# TEMPORAL (prueba del paso 25, 02-12-2026): una captura por paso del /atm.
+# Quitar antes del PR.
+def guardar_captura_paso(d, carpeta: Path, etiqueta: str) -> None:
+    """Nunca lanza y no poda: cada ATM de prueba deja su propia carpeta."""
+    try:
+        carpeta.mkdir(mode=0o700, parents=True, exist_ok=True)
+        orden = len(list(carpeta.glob("*.png"))) + 1
+        base = carpeta / f"{orden:02d}_{datetime.now():%H%M%S}_{etiqueta}"
+        d.screenshot(str(base.with_suffix(".png")))
+        base.with_suffix(".xml").write_text(d.dump_hierarchy(), encoding="utf-8")
+        print(f"[CAPTURA-PASO] {base.name}")
+    except Exception:
+        print(f"[CAPTURA-PASO] No se pudo capturar {etiqueta}:")
+        traceback.print_exc()
