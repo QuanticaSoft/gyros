@@ -11,6 +11,8 @@ Tiempos medidos de las capturas de pantalla:
 
 import re
 import time
+from decimal import Decimal, InvalidOperation
+
 import uiautomator2 as u2
 
 APP_PACKAGE = "com.bancounion.unimovilplus"
@@ -422,6 +424,85 @@ def paso8_leer_saldo(d: u2.Device) -> str:
 
     raise RuntimeError(
         "[PASO 8] No se pudo extraer el saldo de la pantalla.\n"
+        f"En pantalla: {textos_en_pantalla(d)}"
+    )
+
+
+def saldo_a_numero(texto: str) -> Decimal:
+    """
+    "1.250,50" o "1250.50" -> Decimal("1250.50"). Misma regla que
+    gyrosfe/api/consulta_saldo.php: la coma pasa a punto y solo el último
+    punto queda como separador decimal.
+    """
+    normalizado = texto.strip().replace(",", ".")
+    normalizado = re.sub(r"\.(?=.*\.)", "", normalizado)
+    try:
+        return Decimal(normalizado)
+    except InvalidOperation:
+        raise ValueError(f"Saldo ilegible: {texto!r}") from None
+
+
+# ---------------------------------------------------------------------------
+# Paso 25 — Volver al dashboard desde el comprobante de la transferencia
+#
+# El ATM lee el saldo después de debitar sin un segundo login. paso8 toma el
+# primer monto de la pantalla, así que leerlo fuera del dashboard devolvería
+# el monto del comprobante: por eso la detección exige un texto propio del
+# Consolidado y no los indicadores amplios del login ("Saldo", "CAJA"), que
+# también aparecen en el comprobante y en el formulario.
+# ---------------------------------------------------------------------------
+
+DASHBOARD_ESTRICTO = r"(?i).*(consolidado|[uú]ltimos \d+ movimientos).*"
+ITEM_MENU_DASHBOARD = r"(?i)^\s*(inicio|consolidado.*|mis cuentas|posici[oó]n consolidada)\s*$"
+RESPUESTA_NO_SALIR = ["NO", "No", "CANCELAR", "Cancelar"]
+
+
+def en_dashboard(d: u2.Device) -> bool:
+    return d(textMatches=DASHBOARD_ESTRICTO).exists and not d(textContains="EXITOSAMENTE").exists
+
+
+def _volver_por_menu(d: u2.Device) -> bool:
+    menu_btn = d(className="android.widget.ImageButton", description="Open navigation drawer")
+    if not menu_btn.wait(timeout=5):
+        print("[PASO 25] Botón del menú lateral no encontrado.")
+        return False
+    menu_btn.click()
+    time.sleep(1)
+    item = d(textMatches=ITEM_MENU_DASHBOARD)
+    if not item.wait(timeout=5):
+        # Se registra el menú para calibrar ITEM_MENU_DASHBOARD con la primera prueba.
+        print(f"[PASO 25] Ítem del dashboard no hallado en el menú. En pantalla: {textos_en_pantalla(d)}")
+        d.press("back")
+        time.sleep(1)
+        return False
+    print(f"[PASO 25] Menú lateral → '{item.get_text()}'.")
+    item.click()
+    return d(textMatches=DASHBOARD_ESTRICTO).wait(timeout=15) and en_dashboard(d)
+
+
+def _volver_con_back(d: u2.Device) -> bool:
+    for intento in range(1, 4):
+        d.press("back")
+        time.sleep(2)
+        for texto in RESPUESTA_NO_SALIR:
+            # Un BACK de más en el dashboard ofrece salir de la app.
+            if d(text=texto).exists:
+                d(text=texto).click()
+                time.sleep(1)
+                break
+        if en_dashboard(d):
+            print(f"[PASO 25] Dashboard tras {intento} BACK.")
+            return True
+    return False
+
+
+def paso25_volver_al_dashboard(d: u2.Device) -> None:
+    print(f"[PASO 25] Volviendo al dashboard. En pantalla: {textos_en_pantalla(d)}")
+    if en_dashboard(d) or _volver_por_menu(d) or _volver_con_back(d):
+        print("[PASO 25] En el dashboard.")
+        return
+    raise RuntimeError(
+        "[PASO 25] No se pudo volver al dashboard tras la transferencia.\n"
         f"En pantalla: {textos_en_pantalla(d)}"
     )
 
