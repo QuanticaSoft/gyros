@@ -3385,28 +3385,14 @@ header('Content-Type: text/html; charset=utf-8');
     }
 
     // ── ATM: DEBITAR − APORTE = DEVOLUCIÓN (Transferencia a Terceros a cuentaOficina) ──
-    // nroOperacion liga el saldo "después" a la transferencia; el "antes" lo toma debitar.php
-    async function consultaSaldoLigada(uuid, nroOperacion) {
-        const fd = new FormData();
-        fd.append('uuid', uuid);
-        if (nroOperacion) {
-            fd.append('nro_operacion', nroOperacion);
-            fd.append('tipo', 'despues');
-        }
-        const ctrl = new AbortController();
-        const tout = setTimeout(() => ctrl.abort(), 185000);
-        const res  = await fetch('/gyrosfe/api/consulta_saldo.php', { method: 'POST', body: fd, signal: ctrl.signal });
-        clearTimeout(tout);
-        return res.json();
-    }
-
+    // Una sola llamada: el agente lee el saldo antes y después en la misma sesión de la app
     async function postDebitar(uuid, monto, devolucion) {
         const fd = new FormData();
         fd.append('uuid', uuid);
         fd.append('monto', monto.toFixed(2));
         fd.append('devolucion', devolucion.toFixed(2));
         const ctrl = new AbortController();
-        const tout = setTimeout(() => ctrl.abort(), 300000);
+        const tout = setTimeout(() => ctrl.abort(), 400000);
         try {
             const res = await fetch('/gyrosfe/api/debitar.php', { method: 'POST', body: fd, signal: ctrl.signal });
             return await res.json();
@@ -3460,6 +3446,18 @@ header('Content-Type: text/html; charset=utf-8');
             `<div class="small mono" style="color:#9aa0b8"># ${data.nro_operacion ?? '—'} · N° ${data.numero_envio}</div>`;
     }
 
+    function saldoHtml(saldo, fechaHora, saldoAntes) {
+        const fechaFmt = new Date(fechaHora ?? Date.now()).toLocaleString('es-BO', {
+            day: '2-digit', month: '2-digit', year: '2-digit',
+            hour: '2-digit', minute: '2-digit'
+        });
+        return `<span style="color:#34d399;font-weight:700">Bs. ${parseFloat(saldo).toFixed(2)}</span>` +
+            `<div class="small" style="color:#9aa0b8;margin-top:2px">${fechaFmt}</div>` +
+            (saldoAntes !== null
+                ? `<div class="small mono" style="color:#7b93ff;margin-top:2px">${parseFloat(saldoAntes).toFixed(2)} → ${parseFloat(saldo).toFixed(2)}</div>`
+                : '');
+    }
+
     async function ejecutarAporte(uuid) {
         const cell            = document.getElementById(`debitar-cell-${uuid}`);
         const saldoCell       = document.getElementById(`saldo-cell-${uuid}`);
@@ -3498,7 +3496,7 @@ header('Content-Type: text/html; charset=utf-8');
         }
 
         let secs = 0;
-        let fase = 'Consultando saldo (antes)';
+        const fase = 'Debitando';
         const originalSaldo = saldoCell ? saldoCell.innerHTML : '';
         const renderProgreso = () => {
             const html = `<span style="color:#9aa0b8;font-size:.78rem">${fase}… ${secs}s</span>`;
@@ -3512,15 +3510,12 @@ header('Content-Type: text/html; charset=utf-8');
         let transferido = false;
         let data = null;
         try {
-            // 1) Saldo ANTES
-            const antes = await consultaSaldoLigada(uuid, null);
-            if (!antes.ok) throw new Error('Saldo (antes): ' + (antes.error ?? 'desconocido'));
-
-            // 2) Transferencia por el monto total a DEBITAR
-            fase = 'Debitando';
             data = await postDebitar(uuid, monto, devolucion);
             if (!data.ok) {
                 transferido = !!(data.transferencia_incierta || data.transferencia_realizada);
+                if (data.codigo === 'saldo_insuficiente' && saldoCell) {
+                    saldoCell.innerHTML = saldoHtml(data.saldo_antes, null, null);
+                }
                 throw new Error(data.error ?? 'desconocido');
             }
             transferido = true;
@@ -3531,29 +3526,18 @@ header('Content-Type: text/html; charset=utf-8');
             }
             recalcDevolucion(uuid);
 
-            // 3) Saldo DESPUÉS
-            fase = 'Consultando saldo (después)';
-            const despues = await consultaSaldoLigada(uuid, data.nro_operacion);
-            if (!despues.ok) throw new Error('Saldo (después): ' + (despues.error ?? 'desconocido'));
-
             if (saldoCell) {
-                const fechaFmt = despues.fecha_hora
-                    ? new Date(despues.fecha_hora).toLocaleString('es-BO', {
-                        day: '2-digit', month: '2-digit', year: '2-digit',
-                        hour: '2-digit', minute: '2-digit'
-                    })
-                    : '—';
-                saldoCell.innerHTML =
-                    `<span style="color:#34d399;font-weight:700">Bs. ${parseFloat(despues.saldo).toFixed(2)}</span>` +
-                    `<div class="small" style="color:#9aa0b8;margin-top:2px">${fechaFmt}</div>` +
-                    `<div class="small mono" style="color:#7b93ff;margin-top:2px">${parseFloat(antes.saldo).toFixed(2)} → ${parseFloat(despues.saldo).toFixed(2)}</div>`;
+                saldoCell.innerHTML = data.saldo_despues === null
+                    ? saldoHtml(data.saldo_antes, null, null) +
+                      '<div class="small" style="color:#fbbf24;margin-top:2px">Saldo posterior no leído: consultar saldo</div>'
+                    : saldoHtml(data.saldo_despues, data.fecha_hora, data.saldo_antes);
             }
             // El contador escribe en el mismo div: detenerlo antes de dejar el resultado
             clearInterval(timer);
             if (resultado) resultado.innerHTML = aporteResultadoHtml(data);
         } catch (err) {
             clearInterval(timer);
-            if (saldoCell) saldoCell.innerHTML = originalSaldo;
+            if (saldoCell && data?.codigo !== 'saldo_insuficiente') saldoCell.innerHTML = originalSaldo;
             if (transferido) {
                 if (resultado) {
                     resultado.innerHTML = data?.ok

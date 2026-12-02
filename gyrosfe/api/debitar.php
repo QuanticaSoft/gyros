@@ -153,7 +153,8 @@ try {
     }
     $agentPort = (int) $agentRow['tunnelPort'];
 
-    // 5. Transferencia a Terceros (Unión → Unión) por el monto total a debitar
+    // 5. ATM en una sola sesión del agente: saldo antes, verificación de fondos, Transferencia a
+    //    Terceros (Unión → Unión) por el monto total a debitar y saldo después
     $payload = json_encode([
         'usuario'        => $cuenta['usuario']  ?? '',
         'password'       => $cuenta['key']      ?? '',
@@ -163,13 +164,13 @@ try {
         'fecha_pago'     => date('Y-m-d'),
     ]);
 
-    $ch = curl_init("http://127.0.0.1:{$agentPort}/debitar");
+    $ch = curl_init("http://127.0.0.1:{$agentPort}/atm");
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POST           => true,
         CURLOPT_POSTFIELDS     => $payload,
         CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
-        CURLOPT_TIMEOUT        => 280,
+        CURLOPT_TIMEOUT        => 380,
         CURLOPT_CONNECTTIMEOUT => 10,
     ]);
     $resp      = curl_exec($ch);
@@ -190,12 +191,34 @@ try {
     }
 
     $agentData = json_decode($resp, true);
+    if (($agentData['codigo'] ?? null) === 'saldo_insuficiente') {
+        $saldoAntes = atmNormalizarSaldo((string) ($agentData['saldo_antes'] ?? '0'));
+        try {
+            $pdo->prepare('INSERT INTO saldo (cliente_id, saldo, fecha_hora) VALUES (:cid, :saldo, NOW())')
+                ->execute([':cid' => $uuid, ':saldo' => $saldoAntes]);
+        } catch (Throwable $e) {
+            // Registrar el saldo es secundario: el operador debe ver el motivo real del rechazo
+        }
+        jsonErr(
+            'Saldo insuficiente: Bs. ' . number_format($saldoAntes, 2, '.', '') . " disponible para debitar Bs. {$monto}",
+            409,
+            ['codigo' => 'saldo_insuficiente', 'saldo_antes' => $saldoAntes]
+        );
+    }
     if (!($agentData['ok'] ?? false)) {
         $extra = !empty($agentData['transferencia_incierta']) ? ['transferencia_incierta' => true] : [];
+        if (!empty($agentData['codigo'])) {
+            $extra['codigo'] = $agentData['codigo'];
+        }
         jsonErr($agentData['error'] ?? 'Error desconocido en agente', 500, $extra);
     }
 
-    $numeroEnvio = (string) ($agentData['numero_envio'] ?? '');
+    $numeroEnvio  = (string) ($agentData['numero_envio'] ?? '');
+    $saldoAntes   = atmNormalizarSaldo((string) ($agentData['saldo_antes'] ?? '0'));
+    // null: el agente transfirió pero no pudo releer el saldo; el débito vale igual
+    $saldoDespues = isset($agentData['saldo_despues'])
+        ? atmNormalizarSaldo((string) $agentData['saldo_despues'])
+        : null;
 } catch (Throwable $e) {
     jsonErr('Error interno: ' . $e->getMessage(), 500);
 }
@@ -226,21 +249,26 @@ try {
         $devolucionUuid = $stmtIns->fetchColumn();
     }
 
-    // El "saldo antes" lo acaba de grabar api/consulta_saldo.php desde el mismo ATM
-    $stmtSaldo = $pdo->prepare('
-        SELECT saldo FROM saldo
-        WHERE cliente_id = :cid AND fecha_hora >= NOW() - INTERVAL \'10 minutes\'
-        ORDER BY fecha_hora DESC
-        LIMIT 1
+    // clock_timestamp() y no NOW(): dentro de la transacción NOW() es fijo y el dashboard,
+    // que muestra el saldo más reciente por fecha_hora, no sabría cuál de los dos es el último
+    $stmtSaldoIns = $pdo->prepare('
+        INSERT INTO saldo (cliente_id, saldo, fecha_hora)
+        VALUES (:cid, :saldo, clock_timestamp())
+        RETURNING fecha_hora
     ');
-    $stmtSaldo->execute([':cid' => $uuid]);
-    $saldoAntes = $stmtSaldo->fetchColumn();
+    $stmtSaldoIns->execute([':cid' => $uuid, ':saldo' => $saldoAntes]);
+    $fechaHora = $stmtSaldoIns->fetchColumn();
+    if ($saldoDespues !== null) {
+        $stmtSaldoIns->execute([':cid' => $uuid, ':saldo' => $saldoDespues]);
+        $fechaHora = $stmtSaldoIns->fetchColumn();
+    }
 
     $stmtTr = $pdo->prepare('
         INSERT INTO transferencia
-            (cliente_id, monto_debitado, devolucion, aporte, nro_envio, devolucion_uuid, saldo_antes)
+            (cliente_id, monto_debitado, devolucion, aporte, nro_envio, devolucion_uuid,
+             saldo_antes, saldo_despues)
         VALUES
-            (:cid, :debitado, :devolucion, :aporte, :nro, :duuid, :saldo)
+            (:cid, :debitado, :devolucion, :aporte, :nro, :duuid, :saldo, :saldodesp)
         RETURNING nro_operacion
     ');
     $stmtTr->execute([
@@ -250,7 +278,8 @@ try {
         ':aporte'     => $aporte,
         ':nro'        => $numeroEnvio,
         ':duuid'      => $devolucionUuid,
-        ':saldo'      => $saldoAntes === false ? null : $saldoAntes,
+        ':saldo'      => $saldoAntes,
+        ':saldodesp'  => $saldoDespues,
     ]);
     $nroOperacion = (int) $stmtTr->fetchColumn();
 
@@ -350,4 +379,7 @@ echo json_encode([
     'aporte'          => $aporte,
     'nro_operacion'   => $nroOperacion,
     'devolucion_uuid' => $devolucionUuid,
+    'saldo_antes'     => $saldoAntes,
+    'saldo_despues'   => $saldoDespues,
+    'fecha_hora'      => $fechaHora,
 ]);

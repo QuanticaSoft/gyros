@@ -39,6 +39,7 @@ if ($nroOperacion !== '' && ($tipo !== 'despues' || !ctype_digit($nroOperacion))
 }
 
 require_once __DIR__ . '/../lib/db_connect.php';
+require_once __DIR__ . '/../lib/atm.php';
 
 try {
     $pdo = db_connect();
@@ -121,10 +122,7 @@ try {
     }
 
     // 5. Normalizar saldo (puede venir como "1.250,50" o "1250.50")
-    $saldoRaw = (string) ($agentData['saldo'] ?? '0');
-    $saldoRaw = str_replace(',', '.', $saldoRaw);
-    $saldoRaw = preg_replace('/\.(?=.*\.)/', '', $saldoRaw);
-    $saldo    = round((float) $saldoRaw, 2);
+    $saldo = atmNormalizarSaldo((string) ($agentData['saldo'] ?? '0'));
 
     // 6. Insertar en tabla saldo con fecha y hora exacta
     $stmtIns = $pdo->prepare('
