@@ -452,16 +452,30 @@ def saldo_a_numero(texto: str) -> Decimal:
 # el monto del comprobante: por eso la detección exige un texto propio del
 # Consolidado y no los indicadores amplios del login ("Saldo", "CAJA"), que
 # también aparecen en el comprobante y en el formulario.
+#
+# En el menú lateral "Inicio" es el encabezado de un submenú: tocarlo solo lo
+# despliega o lo pliega y el menú queda abierto. La opción que navega es
+# "Consolidado de Cuentas", dentro de ese submenú (captura del 02-12-2026).
+# Como ese ítem también dice "Consolidado", el dashboard exige el menú cerrado.
 # ---------------------------------------------------------------------------
 
 DASHBOARD_ESTRICTO = r"(?i).*(consolidado|[uú]ltimos \d+ movimientos).*"
-ITEM_MENU_DASHBOARD = r"(?i)^\s*(inicio|consolidado.*|mis cuentas|posici[oó]n consolidada)\s*$"
+MENU_INICIO = "Inicio"
+ITEM_MENU_DASHBOARD = r"(?i)^\s*consolidado de cuentas\s*$"
 RESPUESTA_NO_SALIR = ["NO", "No", "CANCELAR", "Cancelar"]
 ESPERA_DASHBOARD_PASO25_S = 15
 
 
 def en_dashboard(d: u2.Device) -> bool:
-    return d(textMatches=DASHBOARD_ESTRICTO).exists and not d(textContains="EXITOSAMENTE").exists
+    return (
+        d(textMatches=DASHBOARD_ESTRICTO).exists
+        and not d(textContains="EXITOSAMENTE").exists
+        and not _menu_lateral_abierto(d)
+    )
+
+
+def _menu_lateral_abierto(d: u2.Device) -> bool:
+    return d(description="Close navigation drawer").exists
 
 
 def _volver_por_menu(d: u2.Device) -> bool:
@@ -472,13 +486,19 @@ def _volver_por_menu(d: u2.Device) -> bool:
     menu_btn.click()
     time.sleep(1)
     item = d(textMatches=ITEM_MENU_DASHBOARD)
+    # El submenú queda desplegado si ya se usó en esta sesión: tocar de nuevo
+    # "Inicio" lo plegaría.
+    if not item.exists:
+        encabezado = d(text=MENU_INICIO)
+        if encabezado.wait(timeout=5):
+            encabezado.click()
+            time.sleep(1)
     if not item.wait(timeout=5):
-        # Se registra el menú para calibrar ITEM_MENU_DASHBOARD con la primera prueba.
-        print(f"[PASO 25] Ítem del dashboard no hallado en el menú. En pantalla: {textos_en_pantalla(d)}")
+        print(f"[PASO 25] 'Consolidado de Cuentas' no hallado en el menú. En pantalla: {textos_en_pantalla(d)}")
         d.press("back")
         time.sleep(1)
         return False
-    print(f"[PASO 25] Menú lateral → '{item.get_text()}'.")
+    print(f"[PASO 25] Menú lateral → '{item.get_text().strip()}'.")
     item.click()
     inicio = time.time()
     if _esperar_dashboard_limpio(d, ESPERA_DASHBOARD_PASO25_S):
