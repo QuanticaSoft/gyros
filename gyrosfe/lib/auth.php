@@ -20,6 +20,13 @@ function auth_require_login(): void
 {
     auth_start_session();
     if (empty($_SESSION['user_id'])) {
+        // Un fetch sigue la redirección y recibe el HTML del login: los endpoints JSON responden 401
+        if (str_starts_with($_SERVER['SCRIPT_NAME'] ?? '', '/gyrosfe/api/')) {
+            http_response_code(401);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'sesion_expirada' => true, 'error' => 'La sesión expiró; vuelve a iniciar sesión.']);
+            exit;
+        }
         header('Location: /gyrosfe/ui/login.php');
         exit;
     }
