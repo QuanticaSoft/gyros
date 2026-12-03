@@ -1991,6 +1991,23 @@ header('Content-Type: text/html; charset=utf-8');
 
     <!-- ── Scripts ───────────────────────────────────────────────── -->
     <script>
+    // ── Llamadas a la API ────────────────────────────────────────
+    class SesionExpirada extends Error {}
+
+    async function apiFetch(url, opciones) {
+        const res = await fetch(url, opciones);
+        if (res.status === 401) {
+            // El timeout corre después del alert con que el llamador informa el error
+            setTimeout(() => { location.href = '/gyrosfe/ui/login.php'; }, 0);
+            throw new SesionExpirada('la sesión expiró; vuelve a iniciar sesión');
+        }
+        return res;
+    }
+
+    function mensajeDeError(err) {
+        return err instanceof SesionExpirada ? 'La sesión expiró; vuelve a iniciar sesión.' : 'Error de red: ' + err.message;
+    }
+
     // ── Filtro de búsqueda ───────────────────────────────────────
     function filterRows() {
         const q       = (document.getElementById('q')?.value ?? '').toLowerCase().trim();
@@ -2083,7 +2100,7 @@ header('Content-Type: text/html; charset=utf-8');
         bcActualizarVista(1, {}); bcActualizarVista(2, {});
         bcModoVista(1); bcModoVista(2);
         try {
-            const res  = await fetch(`/gyrosfe/api/banco_listar.php?uuid=${encodeURIComponent(uuid)}`);
+            const res  = await apiFetch(`/gyrosfe/api/banco_listar.php?uuid=${encodeURIComponent(uuid)}`);
             const data = await res.json();
             if (!data.ok) return;
             [1, 2].forEach((n, i) => {
@@ -2137,7 +2154,7 @@ header('Content-Type: text/html; charset=utf-8');
             fd.append('clienteUuid', _regUuid);
             fd.append('accounts', JSON.stringify(accounts));
 
-            const res  = await fetch('/gyrosfe/api/banco_guardar.php', { method: 'POST', body: fd });
+            const res  = await apiFetch('/gyrosfe/api/banco_guardar.php', { method: 'POST', body: fd });
             const text = await res.text();
             let data;
             try { data = JSON.parse(text); } catch { throw new Error('Respuesta inválida: ' + text.substring(0, 200)); }
@@ -2225,7 +2242,7 @@ header('Content-Type: text/html; charset=utf-8');
         const contenido = document.getElementById('devol-modal-contenido');
         btn.disabled = true;
         try {
-            const res  = await fetch('/gyrosfe/api/devoluciones_buscar.php?q=' + encodeURIComponent(q));
+            const res  = await apiFetch('/gyrosfe/api/devoluciones_buscar.php?q=' + encodeURIComponent(q));
             const data = await res.json();
             if (!data.ok) throw new Error(data.error ?? 'desconocido');
 
@@ -2285,7 +2302,7 @@ header('Content-Type: text/html; charset=utf-8');
         btn.disabled = true;
         try {
             const qs   = new URLSearchParams({ desde, hasta, agrupar });
-            const res  = await fetch('/gyrosfe/api/estadisticas.php?' + qs);
+            const res  = await apiFetch('/gyrosfe/api/estadisticas.php?' + qs);
             const data = await res.json();
             if (!data.ok) throw new Error(data.error ?? 'desconocido');
             contenido.replaceChildren(renderTarjetasEstadisticas(data.totales), renderTablaEstadisticas(data));
@@ -2383,7 +2400,7 @@ header('Content-Type: text/html; charset=utf-8');
 
         const data = new FormData(document.getElementById('form-registrar'));
         try {
-            const res  = await fetch('/gyrosfe/api/cliente_registrar.php', { method: 'POST', body: data });
+            const res  = await apiFetch('/gyrosfe/api/cliente_registrar.php', { method: 'POST', body: data });
             const json = await res.json();
             if (json.ok) {
                 cerrarModal('modal-registrar');
@@ -2392,7 +2409,7 @@ header('Content-Type: text/html; charset=utf-8');
                 alert('Error: ' + (json.error ?? 'No se pudo registrar'));
             }
         } catch (err) {
-            alert('Error de red: ' + err.message);
+            alert(mensajeDeError(err));
         } finally {
             btn.disabled = false;
             btn.textContent = 'Registrar';
@@ -2430,7 +2447,7 @@ header('Content-Type: text/html; charset=utf-8');
 
         const data = new FormData(document.getElementById('form-editar'));
         try {
-            const res  = await fetch('/gyrosfe/api/cliente_editar.php', { method: 'POST', body: data });
+            const res  = await apiFetch('/gyrosfe/api/cliente_editar.php', { method: 'POST', body: data });
             const json = await res.json();
             if (json.ok) {
                 cerrarModal('modal-editar');
@@ -2439,7 +2456,7 @@ header('Content-Type: text/html; charset=utf-8');
                 alert('Error: ' + (json.error ?? 'No se pudo actualizar'));
             }
         } catch (err) {
-            alert('Error de red: ' + err.message);
+            alert(mensajeDeError(err));
         } finally {
             btn.disabled = false;
             btn.textContent = 'Guardar cambios';
@@ -2628,7 +2645,7 @@ header('Content-Type: text/html; charset=utf-8');
         content.innerHTML = '';
         loading.style.display = 'flex';
         try {
-            const res  = await fetch(`/gyrosfe/api/prestamos_listar.php?uuid=${encodeURIComponent(uuid)}`);
+            const res  = await apiFetch(`/gyrosfe/api/prestamos_listar.php?uuid=${encodeURIComponent(uuid)}`);
             const json = await res.json();
             loading.style.display = 'none';
             if (!json.ok) { content.innerHTML = `<p style="color:#f87171;padding:20px">Error: ${json.error}</p>`; return; }
@@ -2769,7 +2786,7 @@ header('Content-Type: text/html; charset=utf-8');
             fd.append('saldo_pendiente_actual', saldoPendiente);
         }
         try {
-            const res  = await fetch('/gyrosfe/api/prestamo_crear.php', { method: 'POST', body: fd });
+            const res  = await apiFetch('/gyrosfe/api/prestamo_crear.php', { method: 'POST', body: fd });
             const json = await res.json();
             if (json.ok) {
                 cerrarModalFloat('modal-nuevo-prest');
@@ -2784,7 +2801,7 @@ header('Content-Type: text/html; charset=utf-8');
             } else {
                 alert('Error: ' + (json.error ?? 'No se pudo crear'));
             }
-        } catch(err) { alert('Error de red: ' + err.message); }
+        } catch(err) { alert(mensajeDeError(err)); }
         finally { btn.disabled = false; btn.textContent = 'Crear Préstamo'; }
     }
 
@@ -2794,7 +2811,7 @@ header('Content-Type: text/html; charset=utf-8');
         const fd = new FormData();
         fd.append('id_prestamo', id);
         try {
-            const res  = await fetch('/gyrosfe/api/prestamo_eliminar.php', { method: 'POST', body: fd });
+            const res  = await apiFetch('/gyrosfe/api/prestamo_eliminar.php', { method: 'POST', body: fd });
             const json = await res.json();
             if (json.ok) {
                 await cargarPrestamos(_regUuid);
@@ -2806,7 +2823,7 @@ header('Content-Type: text/html; charset=utf-8');
             } else {
                 alert('Error: ' + (json.error ?? 'No se pudo eliminar'));
             }
-        } catch(err) { alert('Error de red: ' + err.message); }
+        } catch(err) { alert(mensajeDeError(err)); }
     }
 
     // ── Abrir modal Editar Préstamo ──────────────────────────────────
@@ -2833,7 +2850,7 @@ header('Content-Type: text/html; charset=utf-8');
         fd.append('tasa_interes',   tasa || '0');
         fd.append('plazo_meses',    meses);
         try {
-            const res  = await fetch('/gyrosfe/api/prestamo_editar.php', { method: 'POST', body: fd });
+            const res  = await apiFetch('/gyrosfe/api/prestamo_editar.php', { method: 'POST', body: fd });
             const json = await res.json();
             if (json.ok) {
                 cerrarModalFloat('modal-editar-prest');
@@ -2842,7 +2859,7 @@ header('Content-Type: text/html; charset=utf-8');
             } else {
                 alert('Error: ' + (json.error ?? 'No se pudo actualizar'));
             }
-        } catch(err) { alert('Error de red: ' + err.message); }
+        } catch(err) { alert(mensajeDeError(err)); }
         finally { btn.disabled = false; btn.textContent = 'Guardar Cambios'; }
     }
 
@@ -2856,7 +2873,7 @@ header('Content-Type: text/html; charset=utf-8');
         content.innerHTML = '';
         loading.style.display = 'flex';
         try {
-            const res  = await fetch(`/gyrosfe/api/pagos_listar.php?uuid=${encodeURIComponent(uuid)}`);
+            const res  = await apiFetch(`/gyrosfe/api/pagos_listar.php?uuid=${encodeURIComponent(uuid)}`);
             const json = await res.json();
             loading.style.display = 'none';
             if (!json.ok) { content.innerHTML = `<p style="color:#f87171;padding:20px">Error: ${json.error}</p>`; return; }
@@ -2880,7 +2897,7 @@ header('Content-Type: text/html; charset=utf-8');
                         const fd = new FormData();
                         fd.append('id_pago',    idPago);
                         fd.append('fecha_pago', fechaPago);
-                        const res  = await fetch('/gyrosfe/api/pago_fecha.php', { method: 'POST', body: fd });
+                        const res  = await apiFetch('/gyrosfe/api/pago_fecha.php', { method: 'POST', body: fd });
                         const data = await res.json();
                         if (data.ok) {
                             await cargarPagos(_regUuid);
@@ -2904,7 +2921,7 @@ header('Content-Type: text/html; charset=utf-8');
                     try {
                         const fd = new FormData();
                         fd.append('id_pago', this.dataset.id);
-                        const res  = await fetch('/gyrosfe/api/devolucion_crear.php', { method: 'POST', body: fd });
+                        const res  = await apiFetch('/gyrosfe/api/devolucion_crear.php', { method: 'POST', body: fd });
                         const data = await res.json();
                         if (data.ok) {
                             await cargarPagos(_regUuid);
@@ -2932,7 +2949,7 @@ header('Content-Type: text/html; charset=utf-8');
                         const fd = new FormData();
                         fd.append('id_pago', this.dataset.id);
                         fd.append('cuota',   cuota.toFixed(2));
-                        const res  = await fetch('/gyrosfe/api/pago_cuota.php', { method: 'POST', body: fd });
+                        const res  = await apiFetch('/gyrosfe/api/pago_cuota.php', { method: 'POST', body: fd });
                         const data = await res.json();
                         if (data.ok) {
                             await cargarPagos(_regUuid);
@@ -2981,7 +2998,7 @@ header('Content-Type: text/html; charset=utf-8');
         content.innerHTML = '';
         loading.style.display = 'flex';
         try {
-            const res  = await fetch(`/gyrosfe/api/transferencias_listar.php?uuid=${encodeURIComponent(uuid)}`);
+            const res  = await apiFetch(`/gyrosfe/api/transferencias_listar.php?uuid=${encodeURIComponent(uuid)}`);
             const json = await res.json();
             loading.style.display = 'none';
             if (!json.ok) { content.innerHTML = `<p style="color:#f87171;padding:20px">Error: ${json.error}</p>`; return; }
@@ -3006,7 +3023,7 @@ header('Content-Type: text/html; charset=utf-8');
                     try {
                         const fd = new FormData();
                         fd.append('id_pago', this.dataset.id);
-                        const res  = await fetch('/gyrosfe/api/devolucion_crear.php', { method: 'POST', body: fd });
+                        const res  = await apiFetch('/gyrosfe/api/devolucion_crear.php', { method: 'POST', body: fd });
                         const data = await res.json();
                         if (data.ok) {
                             await cargarTransferencias(_regUuid);
@@ -3135,7 +3152,7 @@ header('Content-Type: text/html; charset=utf-8');
             fd.append('modo',  modo);
             fd.append('fecha', fecha);
             fd.append('referencia', referencia);
-            const res  = await fetch('/gyrosfe/api/devolucion_completar.php', { method: 'POST', body: fd });
+            const res  = await apiFetch('/gyrosfe/api/devolucion_completar.php', { method: 'POST', body: fd });
             const data = await res.json();
             if (!data.ok) {
                 alert('Error al completar la devolución: ' + (data.error ?? 'desconocido'));
@@ -3322,7 +3339,7 @@ header('Content-Type: text/html; charset=utf-8');
         if (transf) fd.append('transferencia', transf);
         if (metodo) fd.append('metodo_pago',   metodo);
         try {
-            const res  = await fetch('/gyrosfe/api/pago_actualizar.php', { method: 'POST', body: fd });
+            const res  = await apiFetch('/gyrosfe/api/pago_actualizar.php', { method: 'POST', body: fd });
             const json = await res.json();
             if (json.ok) {
                 cerrarModalFloat('modal-reg-pago');
@@ -3330,7 +3347,7 @@ header('Content-Type: text/html; charset=utf-8');
             } else {
                 alert('Error: ' + (json.error ?? 'No se pudo guardar'));
             }
-        } catch(err) { alert('Error de red: ' + err.message); }
+        } catch(err) { alert(mensajeDeError(err)); }
         finally { btn.disabled = false; btn.textContent = 'Guardar Pago'; }
     }
 
@@ -3353,7 +3370,7 @@ header('Content-Type: text/html; charset=utf-8');
             fd.append('uuid', uuid);
             const ctrl = new AbortController();
             const tout = setTimeout(() => ctrl.abort(), 185000);
-            const res  = await fetch('/gyrosfe/api/consulta_saldo.php', { method: 'POST', body: fd, signal: ctrl.signal });
+            const res  = await apiFetch('/gyrosfe/api/consulta_saldo.php', { method: 'POST', body: fd, signal: ctrl.signal });
             clearTimeout(tout);
             const data = await res.json();
 
@@ -3376,8 +3393,13 @@ header('Content-Type: text/html; charset=utf-8');
                 alert('Error al consultar saldo: ' + (data.error ?? 'desconocido'));
             }
         } catch (err) {
+            if (err instanceof SesionExpirada) {
+                if (cell) { cell.innerHTML = '<span style="color:#f87171;font-size:.78rem">Sesión expirada</span>'; }
+                alert(mensajeDeError(err));
+                return;
+            }
             if (cell) { cell.innerHTML = '<span style="color:#f87171;font-size:.78rem">Error red</span>'; }
-            alert('Error de red: ' + err.message);
+            alert(mensajeDeError(err));
         } finally {
             clearInterval(timer);
             if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
@@ -3394,9 +3416,11 @@ header('Content-Type: text/html; charset=utf-8');
         const ctrl = new AbortController();
         const tout = setTimeout(() => ctrl.abort(), 400000);
         try {
-            const res = await fetch('/gyrosfe/api/debitar.php', { method: 'POST', body: fd, signal: ctrl.signal });
+            const res = await apiFetch('/gyrosfe/api/debitar.php', { method: 'POST', body: fd, signal: ctrl.signal });
             return await res.json();
         } catch (err) {
+            // debitar.php valida la sesión antes de llamar al agente: con la sesión vencida no hubo transferencia
+            if (err instanceof SesionExpirada) return { ok: false, error: err.message };
             // Sin respuesta del servidor no se sabe si el agente llegó a transferir
             return { ok: false, transferencia_incierta: true, error: 'sin respuesta del servidor (' + err.message + ')' };
         } finally {
@@ -3572,7 +3596,7 @@ header('Content-Type: text/html; charset=utf-8');
         fd.append('isActive', activo ? '1' : '0');
 
         try {
-            const res  = await fetch('/gyrosfe/api/cliente_toggle_activo.php', { method: 'POST', body: fd });
+            const res  = await apiFetch('/gyrosfe/api/cliente_toggle_activo.php', { method: 'POST', body: fd });
             const json = await res.json();
             if (!json.ok) {
                 // Revertir si falló
@@ -3587,7 +3611,7 @@ header('Content-Type: text/html; charset=utf-8');
         } catch (err) {
             chk.checked = !activo;
             actualizarToggleLabel(!activo);
-            alert('Error de red: ' + err.message);
+            alert(mensajeDeError(err));
         } finally {
             chk.disabled = false;
             if (saving) saving.style.display = 'none';
